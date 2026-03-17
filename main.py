@@ -1,197 +1,161 @@
-# 🎨 Color Mood ML API
+from fastapi import FastAPI
+from pydantic import BaseModel
+import numpy as np
+from sklearn.neighbors import KNeighborsClassifier
 
-> Predict emotional moods from colors, generate palettes, check contrast, and explore color relationships — powered by machine learning.
+app = FastAPI(title="Color Mood ML API")
 
----
 
-## ✨ Features
+# ---------------------
+# Training Data
+# ---------------------
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/` | `GET` | Health check |
-| `/predict` | `POST` | Predict the mood/emotion of a color |
-| `/similar` | `POST` | Generate visually similar color variations |
-| `/palette` | `POST` | Generate a color palette from a base color |
-| `/contrast` | `POST` | Check contrast ratio between two colors |
+colors = np.array([
+    [255,0,0],
+    [0,255,0],
+    [0,0,255],
+    [255,255,0],
+    [128,0,128],
+    [255,165,0],
+    [0,255,255],
+    [255,192,203]
+])
 
----
+labels = [
+    "energetic",
+    "calm",
+    "trust",
+    "happy",
+    "creative",
+    "excited",
+    "refreshing",
+    "romantic"
+]
 
-## 🚀 Getting Started
+model = KNeighborsClassifier(n_neighbors=1)
+model.fit(colors, labels)
 
-### 1. Clone the repo
 
-```bash
-git clone https://github.com/gggff123/color-api.git
-cd color-api
-```
+# ---------------------
+# Models
+# ---------------------
 
-### 2. Install dependencies
+class ColorInput(BaseModel):
+    hex: str
 
-```bash
-pip install -r requirements.txt
-```
 
-### 3. Run the API
+class ContrastInput(BaseModel):
+    color1: str
+    color2: str
 
-```bash
-uvicorn main:app --reload
-```
 
-The API will be live at `http://localhost:8000`
+# ---------------------
+# Utils
+# ---------------------
 
----
+def hex_to_rgb(hex_color):
+    hex_color = hex_color.lstrip("#")
+    return [int(hex_color[i:i+2],16) for i in (0,2,4)]
 
-## 📡 API Reference
 
-### `GET /`
-Returns a simple health check message.
+def rgb_to_hex(rgb):
+    return '#%02x%02x%02x' % tuple(rgb)
 
-**Response**
-```json
-{
-  "message": "Color Mood ML API running 🎨"
-}
-```
 
----
+# ---------------------
+# Routes
+# ---------------------
 
-### `POST /predict`
-Predicts the emotional mood associated with a hex color using a KNN classifier.
+@app.get("/")
+def home():
+    return {"message":"Color Mood ML API running 🎨"}
 
-**Request Body**
-```json
-{
-  "hex": "#FF0000"
-}
-```
 
-**Response**
-```json
-{
-  "color": "#FF0000",
-  "rgb": [255, 0, 0],
-  "mood": "energetic",
-  "confidence": 1.0
-}
-```
+# ---------------------
+# Mood Prediction
+# ---------------------
 
-**Mood Labels**
+@app.post("/predict")
+def predict_color_mood(data: ColorInput):
 
-| Color Family | Mood |
-|---|---|
-| 🔴 Red | `energetic` |
-| 🟢 Green | `calm` |
-| 🔵 Blue | `trust` |
-| 🟡 Yellow | `happy` |
-| 🟣 Purple | `creative` |
-| 🟠 Orange | `excited` |
-| 🩵 Cyan | `refreshing` |
-| 🩷 Pink | `romantic` |
+    rgb = hex_to_rgb(data.hex)
 
----
+    prediction = model.predict([rgb])[0]
+    confidence = model.predict_proba([rgb]).max()
 
-### `POST /similar`
-Returns 5 color variations close to the input color.
+    return {
+        "color": data.hex,
+        "rgb": rgb,
+        "mood": prediction,
+        "confidence": float(confidence)
+    }
 
-**Request Body**
-```json
-{
-  "hex": "#3A7BD5"
-}
-```
 
-**Response**
-```json
-{
-  "base_color": "#3A7BD5",
-  "similar_colors": ["#2f6fcb", "#4585d9", "#3370c2", "#4180d8", "#376ed0"]
-}
-```
+# ---------------------
+# Similar Colors
+# ---------------------
 
----
+@app.post("/similar")
+def similar_colors(data: ColorInput):
 
-### `POST /palette`
-Generates a 5-color palette inspired by the input color.
+    rgb = np.array(hex_to_rgb(data.hex))
 
-**Request Body**
-```json
-{
-  "hex": "#8E44AD"
-}
-```
+    variations = []
 
-**Response**
-```json
-{
-  "base_color": "#8E44AD",
-  "palette": ["#a35bc4", "#7230a1", "#b468d8", "#6e2d9f", "#9a4fba"]
-}
-```
+    for i in range(5):
+        noise = np.random.randint(-40,40,3)
+        new = np.clip(rgb + noise,0,255)
+        variations.append(rgb_to_hex(new))
 
----
+    return {
+        "base_color": data.hex,
+        "similar_colors": variations
+    }
 
-### `POST /contrast`
-Checks the contrast between two colors and returns a rating.
 
-**Request Body**
-```json
-{
-  "color1": "#FFFFFF",
-  "color2": "#000000"
-}
-```
+# ---------------------
+# Palette Generator
+# ---------------------
 
-**Response**
-```json
-{
-  "color1": "#FFFFFF",
-  "color2": "#000000",
-  "contrast_score": 441.67,
-  "rating": "excellent"
-}
-```
+@app.post("/palette")
+def generate_palette(data: ColorInput):
 
-**Contrast Ratings**
+    rgb = np.array(hex_to_rgb(data.hex))
 
-| Score | Rating |
-|---|---|
-| > 200 | `excellent` |
-| 120 – 200 | `good` |
-| < 120 | `low` |
+    palette = []
 
----
+    for i in range(5):
+        shift = np.random.randint(-80,80,3)
+        new = np.clip(rgb + shift,0,255)
+        palette.append(rgb_to_hex(new))
 
-## 🛠 Tech Stack
+    return {
+        "base_color": data.hex,
+        "palette": palette
+    }
 
-- **[FastAPI](https://fastapi.tiangolo.com/)** — Modern async web framework
-- **[scikit-learn](https://scikit-learn.org/)** — KNN-based mood classification
-- **[NumPy](https://numpy.org/)** — Color math and vector operations
-- **[Uvicorn](https://www.uvicorn.org/)** — ASGI server
 
----
+# ---------------------
+# Contrast Checker
+# ---------------------
 
-## 📁 Project Structure
+@app.post("/contrast")
+def contrast(data: ContrastInput):
 
-```
-color-mood-ml-api/
-├── main.py           # FastAPI application & ML model
-├── requirements.txt  # Python dependencies
-└── README.md         # You are here
-```
+    rgb1 = np.array(hex_to_rgb(data.color1))
+    rgb2 = np.array(hex_to_rgb(data.color2))
 
----
+    diff = np.linalg.norm(rgb1 - rgb2)
 
-## 📖 Interactive Docs
+    rating = "low"
+    if diff > 200:
+        rating = "excellent"
+    elif diff > 120:
+        rating = "good"
 
-Once running, visit the auto-generated docs:
-
-- **Swagger UI** → [http://localhost:8000/docs](http://localhost:8000/docs)
-- **ReDoc** → [http://localhost:8000/redoc](http://localhost:8000/redoc)
-
----
-## Render Url
-- **Main url** -> **[base](https://color-api-cwyb.onrender.com)**
-- **Docs** -> **[docs](https://color-api-cwyb.onrender.com/docs)**
-## 📄 License
-
-MIT © 2024
+    return {
+        "color1": data.color1,
+        "color2": data.color2,
+        "contrast_score": float(diff),
+        "rating": rating
+    }
